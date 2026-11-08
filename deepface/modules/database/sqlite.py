@@ -3,13 +3,13 @@ import os
 import json
 import hashlib
 import struct
-from typing import Any, Dict, Optional, List, Union, cast
+from typing import Any, Dict, Optional, List, Tuple, Union, cast
 
 # 3rd party dependencies
 import numpy as np
 
 # project dependencies
-from deepface.modules.database.types import Database
+from deepface.modules.database.types import Database, EmbeddingFilters
 from deepface.modules.exceptions import DuplicateEntryError
 from deepface.commons.logger import Logger
 
@@ -57,6 +57,28 @@ def _decode_embedding(embedding_bytes: bytes) -> List[float]:
     Embeddings are stored as little-endian float64 bytes to keep them lossless.
     """
     return cast(List[float], np.frombuffer(embedding_bytes, dtype="<f8").tolist())
+
+
+def _where(filters: Optional[EmbeddingFilters]) -> Tuple[str, List[Any]]:
+    """
+    Build the WHERE conditions (without the WHERE keyword) and their parameters from filters.
+    """
+    conditions: List[str] = []
+    params: List[Any] = []
+    if filters:
+        if "model_name" in filters:
+            conditions.append("model_name = ?")
+            params.append(filters["model_name"])
+        if "detector_backend" in filters:
+            conditions.append("detector_backend = ?")
+            params.append(filters["detector_backend"])
+        if "aligned" in filters:
+            conditions.append("aligned = ?")
+            params.append(int(filters["aligned"]))
+        if "l2_normalized" in filters:
+            conditions.append("l2_normalized = ?")
+            params.append(int(filters["l2_normalized"]))
+    return " AND ".join(conditions), params
 
 
 # pylint: disable=too-many-positional-arguments
@@ -392,3 +414,161 @@ class SqliteClient(Database):
             cur.close()
 
         return results
+
+    def list_embeddings(
+        self,
+        filters: EmbeddingFilters,
+        name_contains: Optional[str] = None,
+        limit: Optional[int] = 50,
+        offset: int = 0,
+    ) -> Tuple[int, List[Dict[str, Any]]]:
+        """
+        List records from SQLite, newest first, without their vectors or faces.
+        Args:
+            filters (EmbeddingFilters): Criteria to match. Missing keys match anything.
+            name_contains (str): Case-insensitive literal substring of the image name.
+            limit (int): Maximum number of records to return. None returns all.
+            offset (int): Number of matching records to skip.
+        Returns:
+            Tuple[int, List[Dict[str, Any]]]: Total number of matches and the requested page.
+        """
+        conditions, params = _where(filters)
+        where = [conditions] if conditions else []
+        if name_contains:
+            escaped = (
+                name_contains.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            )
+            where.append("img_name LIKE ? ESCAPE '\\'")
+            params.append(f"%{escaped}%")
+        clause = f" WHERE {' AND '.join(where)}" if where else ""
+
+        query = (
+            "SELECT id, img_name, model_name, detector_backend, aligned, l2_normalized,"
+            f" face_shape, created_at FROM embeddings{clause} ORDER BY id DESC"
+        )
+        page_params = list(params)
+        if limit is not None:
+            query += " LIMIT ? OFFSET ?"
+            page_params += [limit, offset]
+
+        cur = self.conn.cursor()
+        try:
+            cur.execute(f"SELECT COUNT(*) FROM embeddings{clause}", params)
+            total = int(cur.fetchone()[0])
+            cur.execute(query, page_params)
+            rows = cur.fetchall()
+        finally:
+            cur.close()
+
+        return total, [
+            {
+                "id": r[0],
+                "img_name": r[1],
+                "model_name": r[2],
+                "detector_backend": r[3],
+                "aligned": bool(r[4]),
+                "l2_normalized": bool(r[5]),
+                "face_shape": json.loads(r[6]),
+                "created_at": str(r[7]),
+            }
+            for r in rows
+        ]
+
+    def delete_embeddings(
+        self,
+        ids: Optional[List[int]] = None,
+        img_name: Optional[str] = None,
+        filters: Optional[EmbeddingFilters] = None,
+    ) -> int:
+        """
+        Delete records from SQLite either by ids or by exact image name.
+        Args:
+            ids (List[int]): Ids of the records to delete.
+            img_name (str): Exact image name of the records to delete.
+            filters (EmbeddingFilters): Criteria that narrow the deletion further.
+        Returns:
+            int: Number of deleted records.
+        """
+        if (ids is None) == (img_name is None):
+            raise ValueError("Provide exactly one of ids or img_name")
+
+        conditions, params = _where(filters)
+        extra = f" AND {conditions}" if conditions else ""
+
+        deleted = 0
+        cur = self.conn.cursor()
+        try:
+            if ids is not None:
+                for i in range(0, len(ids), _SEARCH_BY_ID_CHUNK_SIZE):
+                    chunk = list(ids[i : i + _SEARCH_BY_ID_CHUNK_SIZE])
+                    placeholders = ", ".join("?" for _ in chunk)
+                    cur.execute(
+                        f"DELETE FROM embeddings WHERE id IN ({placeholders}){extra};",
+                        chunk + params,
+                    )
+                    deleted += cur.rowcount
+            else:
+                cur.execute(
+                    f"DELETE FROM embeddings WHERE img_name = ?{extra};", [img_name] + params
+                )
+                deleted += cur.rowcount
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
+        finally:
+            cur.close()
+        return deleted
+
+    def fetch_face(self, identity_id: int) -> Optional[Tuple[bytes, List[int]]]:
+        """
+        Fetch the stored face of a record from SQLite.
+        Args:
+            identity_id (int): ID of the record.
+        Returns:
+            Optional[Tuple[bytes, List[int]]]: float32 face bytes and their shape, or None
+                if no record found for given id.
+        """
+        cur = self.conn.cursor()
+        try:
+            cur.execute("SELECT face, face_shape FROM embeddings WHERE id = ?;", (identity_id,))
+            r = cur.fetchone()
+        finally:
+            cur.close()
+
+        if r is None:
+            return None
+        return bytes(r[0]), json.loads(r[1])
+
+    def get_index_info(
+        self,
+        model_name: str,
+        detector_backend: str,
+        aligned: bool,
+        l2_normalized: bool,
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Get embeddings index and its last update time from SQLite.
+        Args:
+            model_name (str): Name of the model.
+            detector_backend (str): Name of the detector backend.
+            aligned (bool): Whether the embeddings are aligned.
+            l2_normalized (bool): Whether the embeddings are L2 normalized.
+        Returns:
+            Optional[Dict[str, Any]]: Index data and update time, or None if no index found.
+        """
+        query = """
+            SELECT index_data, updated_at
+            FROM embeddings_index
+            WHERE model_name = ? AND detector_backend = ? AND align = ? AND l2_normalized = ?
+        """
+        cur = self.conn.cursor()
+        try:
+            cur.execute(query, (model_name, detector_backend, int(aligned), int(l2_normalized)))
+            r = cur.fetchone()
+        finally:
+            cur.close()
+
+        if r is None:
+            return None
+        return {"index_data": bytes(r[0]), "updated_at": str(r[1])}

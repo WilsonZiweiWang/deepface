@@ -1,6 +1,13 @@
 # built-in dependencies
-from typing import Any, Dict, List, Union, Optional
+from typing import Any, Dict, List, Union, Optional, Tuple, TypedDict
 from abc import ABC, abstractmethod
+
+
+class EmbeddingFilters(TypedDict, total=False):
+    model_name: str
+    detector_backend: str
+    aligned: bool
+    l2_normalized: bool
 
 
 # pylint: disable=unnecessary-pass, too-many-positional-arguments
@@ -144,4 +151,59 @@ class Database(ABC):
         raise NotImplementedError(
             f"{self.__class__.__name__} does not require storing embeddings index."
             " Because it handles indexing internally."
+        )
+
+    def list_embeddings(
+        self,
+        filters: EmbeddingFilters,
+        name_contains: Optional[str] = None,
+        limit: Optional[int] = 50,
+        offset: int = 0,
+    ) -> Tuple[int, List[Dict[str, Any]]]:
+        """
+        List stored records, newest first, without their vectors or faces. Returns the
+            total number of matching records and the requested page of them. A limit of
+            None returns every matching record.
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not implement list_embeddings method."
+        )
+
+    def delete_embeddings(
+        self,
+        ids: Optional[List[int]] = None,
+        img_name: Optional[str] = None,
+        filters: Optional[EmbeddingFilters] = None,
+    ) -> int:
+        """
+        Delete records either by their ids or by exact image name. Exactly one of them
+            must be provided. Filters narrow the deletion further. Returns the number
+            of deleted records.
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not implement delete_embeddings method."
+        )
+
+    def fetch_face(self, identity_id: int) -> Optional[Tuple[bytes, List[int]]]:
+        """
+        Fetch the stored face of a record as float32 bytes together with its shape.
+            Returns None if no record found for the given ID.
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not implement fetch_face method."
+        )
+
+    def get_index_info(
+        self,
+        model_name: str,
+        detector_backend: str,
+        aligned: bool,
+        l2_normalized: bool,
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Retrieve the serialized embeddings index with its last update time. Returns None
+            if no index found for the given criteria.
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not implement get_index_info method."
         )
