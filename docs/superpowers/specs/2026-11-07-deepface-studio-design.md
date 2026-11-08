@@ -174,7 +174,7 @@ All new routes go behind the same `container.auth_service.validate` check as the
 | `DELETE /people/<id>` | none | `{deleted: 1}`, or 404 if the id doesn't exist |
 | `DELETE /people?img_name=<name>` | `img_name` required; the same optional filters as GET | `{deleted: n}` |
 | `GET /people/<id>/thumbnail` | none | `image/png` of the stored face crop (the aligned crop at model input size), or 404 |
-| `GET /index/status` | query: `model_name`, `detector_backend`, `aligned`, `l2_normalized` | `{exists, built_at, indexed_count, stored_count, stale}`. `stale` means `indexed_count != stored_count`. |
+| `GET /index/status` | query: `model_name`, `detector_backend`, `aligned`, `l2_normalized` | `{exists, built_at, indexed_count, stored_count, stale, changes}`. `changes` counts ids that are in the index but not stored, or stored but not indexed; `stale` means `changes > 0`. Comparing counts alone would miss "delete one, enroll one". |
 | `POST /extract_faces` | `img`, `detector_backend`, `enforce_detection`, `align`, `expand_percentage`, `anti_spoofing` | `{results: [{facial_area, confidence, is_real?, antispoof_score?}]}`, without face pixels |
 
 Implementation shape:
