@@ -33,6 +33,7 @@ WEIGHTS_CATALOG: List[Tuple[str, str]] = [
     ("DeepID", "deepid"),
     ("ArcFace", "arcface_weights"),
     ("Dlib", "dlib_face_recognition_resnet_model_v1"),
+    ("Buffalo_L", "buffalo_l/webface_r50"),
     ("SFace", "face_recognition_sface"),
     ("GhostFaceNet", "ghostfacenet_v1"),
     # face detection
@@ -175,10 +176,18 @@ def _run_with_db(
 
 
 def _downloaded_weight_files() -> List[str]:
+    """
+    Weight files relative to the weights folder, with forward slashes (for example
+    `buffalo_l/webface_r50.onnx` for weights kept in a subfolder).
+    """
     weights_path = os.path.join(folder_utils.get_deepface_home(), ".deepface", "weights")
-    if not os.path.isdir(weights_path):
-        return []
-    return os.listdir(weights_path)
+    found: List[str] = []
+    for root, _, file_names in os.walk(weights_path):
+        relative_root = os.path.relpath(root, weights_path)
+        for file_name in file_names:
+            relative = file_name if relative_root == "." else os.path.join(relative_root, file_name)
+            found.append(relative.replace(os.sep, "/"))
+    return found
 
 
 def get_config(variables: Variables, auth_enabled: bool) -> Tuple[Dict[str, Any], int]:

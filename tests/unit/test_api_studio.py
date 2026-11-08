@@ -34,6 +34,8 @@ def _make_client(monkeypatch, tmp_path, token=None):
     weights.mkdir(parents=True)
     (weights / "vgg_face_weights.onnx").write_bytes(b"x")
     (weights / "face_detection_yunet_2023mar.onnx").write_bytes(b"x")
+    (weights / "buffalo_l").mkdir()
+    (weights / "buffalo_l" / "webface_r50.onnx").write_bytes(b"x")
 
     monkeypatch.setenv("DEEPFACE_DATABASE_TYPE", "sqlite")
     monkeypatch.setenv("DEEPFACE_SQLITE_PATH", str(db_path))
@@ -82,7 +84,7 @@ def test_config(api):
         "models_downloaded",
     }
     assert body["database_type"] == "sqlite" and body["auth_enabled"] is False
-    assert body["models_downloaded"] == ["VGG-Face", "yunet"]
+    assert body["models_downloaded"] == ["VGG-Face", "Buffalo_L", "yunet"]
     assert "faces.db" not in api.get("/config").get_data(as_text=True)
 
 
