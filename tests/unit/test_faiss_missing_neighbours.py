@@ -48,3 +48,66 @@ def test_ann_search_omits_missing_neighbours(
     assert frames[0]["id"].tolist() == expected
     assert frames[0]["img_name"].tolist() == [f"image-{i}" for i in expected]
     storage.search_by_id.assert_called_once_with(ids=expected)
+
+
+def _ann_storage(monkeypatch, found_ids, query_embeddings):
+    index = faiss.IndexIDMap(faiss.IndexHNSWFlat(2, 32))
+    index.add_with_ids(
+        np.array([[1.0, 0.0], [0.0, 1.0]], dtype="float32"),
+        np.array([42, 7], dtype="int64"),
+    )
+    storage = MagicMock()
+    storage.get_embeddings_index.return_value = faiss.serialize_index(index).tobytes()
+    storage.search_by_id.side_effect = lambda ids: [
+        {"id": identity, "img_name": f"image-{identity}"}
+        for identity in ids
+        if identity in found_ids
+    ]
+    monkeypatch.setattr(datastore, "__connect_database", lambda **kw: storage)
+    monkeypatch.setattr(
+        datastore,
+        "represent",
+        lambda **kw: [{"embedding": embedding} for embedding in query_embeddings],
+    )
+    return storage
+
+
+def test_ann_search_drops_ids_missing_from_database(monkeypatch):
+    storage = _ann_storage(monkeypatch, found_ids={42}, query_embeddings=[[1.0, 0.0]])
+
+    results = datastore.search(
+        img="synthetic",
+        model_name="Facenet512",
+        detector_backend="skip",
+        similarity_search=True,
+        k=None,
+        search_method="ann",
+        database_type="postgres",
+        connection=storage,
+        return_type="dict",
+    )
+
+    assert [m["id"] for m in results[0]] == [42]
+    assert results[0][0]["img_name"] == "image-42"
+
+
+def test_ann_search_keeps_empty_group_for_unmatched_face(monkeypatch):
+    storage = _ann_storage(
+        monkeypatch, found_ids={42, 7}, query_embeddings=[[1.0, 0.0], [-1.0, 0.0]]
+    )
+
+    frames = datastore.search(
+        img="synthetic",
+        model_name="Facenet512",
+        detector_backend="skip",
+        l2_normalize=True,
+        similarity_search=False,
+        search_method="ann",
+        database_type="postgres",
+        connection=storage,
+    )
+
+    assert len(frames) == 2
+    assert frames[0]["id"].tolist() == [42]
+    assert frames[1].empty and "distance" in frames[1].columns
+    assert "img_name" in frames[1].columns

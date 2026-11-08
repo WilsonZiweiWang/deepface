@@ -397,6 +397,25 @@ def search(
         embeddings_index = faiss.deserialize_index(embeddings_index_buffer)
         logger.info("Loaded embeddings index from database.")
 
+        # keep columns of empty dataframes when nothing is found for a face
+        columns = [
+            "id",
+            "model_name",
+            "detector_backend",
+            "aligned",
+            "l2_normalized",
+            "search_method",
+            "target_x",
+            "target_y",
+            "target_w",
+            "target_h",
+            "threshold",
+            "distance_metric",
+            "distance",
+            "confidence",
+            "img_name",
+        ]
+
         for result in results:
             query_vector = np.array(result["embedding"], dtype="float32").reshape(1, -1)
             distances, indices = embeddings_index.search(query_vector, k or 20)
@@ -435,16 +454,18 @@ def search(
                 if similarity_search is True or verified:
                     instances.append(instance)
 
-            if len(instances) == 0:
-                continue
+            if len(instances) > 0:
+                instances = __sort_by_distance(instances=instances, k=k)
 
-            instances = __sort_by_distance(instances=instances, k=k)
-
-            # we should query DB to get img_name for each id
-            id_mappings = db_client.search_by_id(ids=[instance["id"] for instance in instances])
-            img_names = {mapping["id"]: mapping["img_name"] for mapping in id_mappings}
-            for instance in instances:
-                instance["img_name"] = img_names.get(instance["id"])
+                # we should query DB to get img_name for each id
+                id_mappings = db_client.search_by_id(
+                    ids=[instance["id"] for instance in instances]
+                )
+                img_names = {mapping["id"]: mapping["img_name"] for mapping in id_mappings}
+                # the index may be stale and still hold ids deleted from the database
+                instances = [instance for instance in instances if instance["id"] in img_names]
+                for instance in instances:
+                    instance["img_name"] = img_names[instance["id"]]
 
             search_results.append(instances)
 
@@ -915,14 +936,6 @@ def build_index(
         align=align,
         l2_normalize=l2_normalize,
     )
-    if index is not None:
-        indexed_indices = faiss.vector_to_array(index.id_map)
-        indexed_embeddings = set(indexed_indices)
-        logger.info(f"Found {len(indexed_embeddings)} embeddings already indexed in the database.")
-    else:
-        logger.info("No existing index found in the database. A new index will be created.")
-        indexed_embeddings = set()
-
     tic = time.time()
     source_embeddings = db_client.fetch_all_embeddings(
         model_name=model_name,
@@ -932,7 +945,7 @@ def build_index(
     )
     toc = time.time()
 
-    if not source_embeddings:
+    if not source_embeddings and index is None:
         raise ValueError(
             "No embeddings found in the database for the criteria "
             f"{model_name=}, {detector_backend=}, {align=}, {l2_normalize=}."
@@ -942,20 +955,39 @@ def build_index(
         f"Fetched {len(source_embeddings)} embeddings from database in {toc - tic:.2f} seconds."
     )
 
+    stored_ids = {item["id"] for item in source_embeddings}
+    existing_dim_size = int(index.d) if index is not None else 0
+
+    if index is not None:
+        indexed_indices = faiss.vector_to_array(index.id_map)
+        indexed_embeddings = set(indexed_indices)
+        logger.info(f"Found {len(indexed_embeddings)} embeddings already indexed in the database.")
+        if indexed_embeddings - stored_ids:
+            # some indexed embeddings were deleted from the database. hnsw cannot remove
+            # vectors, so throw the index away and rebuild it from all stored embeddings.
+            logger.info("Index holds embeddings deleted from the database. Rebuilding it.")
+            index = None
+            indexed_embeddings = set()
+    else:
+        logger.info("No existing index found in the database. A new index will be created.")
+        indexed_embeddings = set()
+
     unindexed_source_embeddings = [
         item for item in source_embeddings if item["id"] not in indexed_embeddings
     ]
 
-    if not unindexed_source_embeddings:
+    if not source_embeddings:
+        # everything was deleted, so persist an empty index to keep it in sync
+        index = faiss.IndexIDMap(faiss.IndexHNSWFlat(existing_dim_size, max_neighbors_per_node))
+    elif not unindexed_source_embeddings:
         logger.info("All embeddings are already indexed. No new embeddings to index.")
         return
 
     ids = [item["id"] for item in unindexed_source_embeddings]
     vectors = np.array([item["embedding"] for item in unindexed_source_embeddings], dtype="float32")
 
-    embedding_dim_size = len(source_embeddings[0]["embedding"])
-
     if index is None:
+        embedding_dim_size = len(source_embeddings[0]["embedding"])
         base_index = faiss.IndexHNSWFlat(embedding_dim_size, max_neighbors_per_node)
         index = faiss.IndexIDMap(base_index)
 
