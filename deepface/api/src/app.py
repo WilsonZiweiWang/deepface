@@ -17,6 +17,7 @@ load_dotenv()
 # project dependencies
 from deepface import __version__
 from deepface.api.src.modules.core.routes import blueprint
+from deepface.api.src.modules.studio.routes import studio_blueprint
 from deepface.api.src.dependencies.variables import Variables
 from deepface.api.src.dependencies.container import Container
 from deepface.commons.logger import Logger
@@ -34,10 +35,13 @@ def create_app() -> Flask:
     # inject variables
     blueprint.variables = variables  # type: ignore[attr-defined]
     blueprint.container = container  # type: ignore[attr-defined]
+    studio_blueprint.variables = variables  # type: ignore[attr-defined]
+    studio_blueprint.container = container  # type: ignore[attr-defined]
 
     container.model_service.load_models_on_startup()
 
     app.register_blueprint(blueprint)
+    app.register_blueprint(studio_blueprint)
 
     logger.info(f"Welcome to DeepFace API v{__version__}!")
     return app
