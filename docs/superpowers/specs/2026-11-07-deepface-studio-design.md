@@ -126,7 +126,7 @@ The owner chose A, with **Tailwind CSS instead of importing the canvas CSS**, an
   - **Resize.** Uploads and webcam frames are resized client-side to the longest edge from Settings (1280 px by default) and sent as JPEG at the configured quality (0.9 by default). The sent size is kept so face boxes can be scaled to the displayed image.
   - **Webcam frames** use the separate setting "Require a face in webcam frames", which is off by default.
 - **Settings.** All saved in `localStorage`:
-  - API URL (default `http://localhost:5005`) and token
+  - API URL (default `http://127.0.0.1:5005`: Chrome tries `::1` first for `localhost`, and Docker publishes the API on IPv4 only) and token
   - model (default **VGG-Face**), detector (**yunet**) and metric (cosine). These match the 303 faces already stored; the canvas shows Facenet and opencv.
   - align (on), require a face for uploads (on) and for webcam frames (off), anti-spoofing (off)
   - resize (on, 1280 px, 0.9 quality)
