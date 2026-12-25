@@ -154,9 +154,10 @@ The owner chose A, with **Tailwind CSS instead of importing the canvas CSS**, an
 - **People:**
   - **Enroll.** Name, several photos, then one `/register` per photo, in sequence.
   - **Multi-face check.** Each added photo is checked with `POST /extract_faces`. A photo with more than one face is flagged, and the owner either removes it or picks one face; the app then crops that face client-side, with some margin, and enrolls the crop.
-  - **Directory.** Lists every stored face, including the 303 already in the database, whatever model or detector stored them.
-    - It uses `GET /people` and shows a grid with one tile per stored face: thumbnail, name, model and detector, and enrolled date. A person with several faces has several tiles.
-    - Pages hold 10, 20 or 50 faces (10 by default, kept until a reload), with a search by name and a filter for "only my current settings".
+  - **Directory.** Covers every stored face, including the 303 already in the database, whatever model or detector stored them.
+    - It groups by person by default, one card per exact name, with that person's faces in a right side bar; see [People grouped by person](2026-12-25-people-by-person-design.md). It uses `GET /people/groups` for the cards and `GET /people?exact_name=` for the side bar.
+    - **Group by: Face** uses `GET /people` and shows one tile per stored face: thumbnail, name, model and detector, and enrolled date.
+    - Pages hold 10, 20 or 50 people or faces (10 by default, kept until a reload), with a search by name and a filter for "only my current settings".
     - Delete a single face (`DELETE /people/{id}`) or a whole person (`DELETE /people?img_name=`), each after a confirm.
     - It replaces the canvas's "Enrolled from this browser" log; see "Calls made here".
   - **Fast search index card.** Shows `GET /index/status`: whether an index exists, when it was built, and indexed vs stored faces as "N changes since last build". **Rebuild index** calls `/build/index` and takes the request lock.
@@ -170,7 +171,8 @@ All new routes go behind the same `container.auth_service.validate` check as the
 | Endpoint | Request | Response |
 |---|---|---|
 | `GET /config` | none | `{version, backend_engine, database_type, auth_enabled, models_downloaded: [names]}`. `models_downloaded` comes from the weight files present in the weights folder. Never returns the token or connection details. |
-| `GET /people` | optional query: `model_name`, `detector_backend`, `aligned`, `l2_normalized`, `img_name` (substring match), `limit` (default 50), `offset` | `{total, people: [{id, img_name, model_name, detector_backend, aligned, l2_normalized, face_shape, created_at}]}`, newest first |
+| `GET /people` | optional query: `model_name`, `detector_backend`, `aligned`, `l2_normalized`, `img_name` (substring match), `exact_name` (exact, case-sensitive match), `limit` (default 50), `offset` | `{total, people: [{id, img_name, model_name, detector_backend, aligned, l2_normalized, face_shape, created_at}]}`, newest first |
+| `GET /people/groups` | the four filters, `img_name` (substring match), `limit` (default 50) and `offset`, both counting people | `{total_people, total_faces, people: [{img_name, face_count, cover_id, last_created_at}]}`, newest enrollment first |
 | `DELETE /people/<id>` | none | `{deleted: 1}`, or 404 if the id doesn't exist |
 | `DELETE /people?img_name=<name>` | `img_name` required; the same optional filters as GET | `{deleted: n}` |
 | `GET /people/<id>/thumbnail` | none | `image/png` of the stored face crop (the aligned crop at model input size), or 404 |
