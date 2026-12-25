@@ -42,6 +42,16 @@ def list_people() -> JsonResponse:
     return service.list_people(variables, request.args)  # type: ignore[no-any-return]
 
 
+@studio_blueprint.route("/people/groups", methods=["GET"])  # type: ignore[misc]
+def list_people_groups() -> JsonResponse:
+    variables: Variables = studio_blueprint.variables  # type: ignore[attr-defined]
+    container: Container = studio_blueprint.container  # type: ignore[attr-defined]
+    if not container.auth_service.validate(request.headers):
+        return UNAUTHORIZED, 401
+
+    return service.list_people_groups(variables, request.args)  # type: ignore[no-any-return]
+
+
 @studio_blueprint.route("/people", methods=["DELETE"])  # type: ignore[misc]
 def delete_people() -> JsonResponse:
     variables: Variables = studio_blueprint.variables  # type: ignore[attr-defined]

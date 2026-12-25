@@ -214,11 +214,29 @@ def list_people(variables: Variables, args: Mapping[str, str]) -> Tuple[Any, int
         limit = _parse_int_arg(args.get("limit"), "limit", DEFAULT_PAGE_SIZE, 0, MAX_PAGE_SIZE)
         offset = _parse_int_arg(args.get("offset"), "offset", 0, 0, None)
         total, people = client.list_embeddings(
-            filters, name_contains=args.get("img_name") or None, limit=limit, offset=offset
+            filters,
+            name_contains=args.get("img_name") or None,
+            limit=limit,
+            offset=offset,
+            # not normalised to None: an empty name has to match nothing, not everything
+            name_exact=args.get("exact_name"),
         )
         return {"total": total, "people": people}, 200
 
     return _run_with_db(variables, "listing people", job)
+
+
+def list_people_groups(variables: Variables, args: Mapping[str, str]) -> Tuple[Any, int]:
+    def job(client: Database) -> Tuple[Any, int]:
+        filters = parse_filters(args)
+        limit = _parse_int_arg(args.get("limit"), "limit", DEFAULT_PAGE_SIZE, 0, MAX_PAGE_SIZE)
+        offset = _parse_int_arg(args.get("offset"), "offset", 0, 0, None)
+        total_people, total_faces, people = client.list_people_groups(
+            filters, name_contains=args.get("img_name") or None, limit=limit, offset=offset
+        )
+        return {"total_people": total_people, "total_faces": total_faces, "people": people}, 200
+
+    return _run_with_db(variables, "grouping people", job)
 
 
 def delete_person(variables: Variables, identity_id: int) -> Tuple[Any, int]:

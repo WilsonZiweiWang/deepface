@@ -107,6 +107,26 @@ def test_people_list_name_is_substring(api):
     assert body["total"] == 1 and body["people"][0]["img_name"] == "img1.jpg"
 
 
+def test_people_groups(api):
+    body = api.get("/people/groups?limit=2").get_json()
+    assert body["total_people"] == 3 and body["total_faces"] == 3 and len(body["people"]) == 2
+    assert body["people"][0]["img_name"] == "img2.jpg" and body["people"][0]["face_count"] == 1
+    assert api.get("/people/groups?img_name=mg1").get_json()["total_people"] == 1
+    assert api.get("/people/groups?aligned=0").get_json() == {
+        "total_people": 0,
+        "total_faces": 0,
+        "people": [],
+    }
+    assert api.get("/people/groups?limit=501").status_code == 400
+    assert api.get("/people/groups?aligned=yes").status_code == 400
+
+
+def test_people_list_exact_name(api):
+    assert api.get("/people?exact_name=img1.jpg").get_json()["total"] == 1
+    assert api.get("/people?exact_name=img1").get_json()["total"] == 0
+    assert api.get("/people?exact_name=").get_json()["total"] == 0
+
+
 def test_delete_face_and_person(api):
     ids = [p["id"] for p in api.get("/people").get_json()["people"]]
     assert api.delete(f"/people/{ids[0]}").get_json() == {"deleted": 1}
@@ -210,6 +230,7 @@ def test_extract_faces_errors_use_error_key(api):
     [
         ("get", "/config"),
         ("get", "/people"),
+        ("get", "/people/groups"),
         ("delete", "/people/1"),
         ("delete", "/people?img_name=a"),
         ("get", "/people/1/thumbnail"),
@@ -231,5 +252,10 @@ def test_unsupported_database_returns_501(api, monkeypatch):
 
     monkeypatch.setattr(SqliteClient, "list_embeddings", unsupported)
     r = api.get("/people")
+    assert r.status_code == 501
+    assert r.get_json() == {"error": "sqlite does not support this endpoint yet"}
+
+    monkeypatch.setattr(SqliteClient, "list_people_groups", unsupported)
+    r = api.get("/people/groups")
     assert r.status_code == 501
     assert r.get_json() == {"error": "sqlite does not support this endpoint yet"}
