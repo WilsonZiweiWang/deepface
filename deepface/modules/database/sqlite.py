@@ -81,6 +81,27 @@ def _where(filters: Optional[EmbeddingFilters]) -> Tuple[str, List[Any]]:
     return " AND ".join(conditions), params
 
 
+def _where_clause(
+    filters: Optional[EmbeddingFilters],
+    name_contains: Optional[str] = None,
+    name_exact: Optional[str] = None,
+) -> Tuple[str, List[Any]]:
+    """
+    Build the whole WHERE clause (empty if nothing to match) and its parameters from
+        filters, a case-insensitive literal substring of the name and an exact name.
+    """
+    conditions, params = _where(filters)
+    where = [conditions] if conditions else []
+    if name_contains:
+        escaped = name_contains.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        where.append("img_name LIKE ? ESCAPE '\\'")
+        params.append(f"%{escaped}%")
+    if name_exact is not None:
+        where.append("img_name = ?")
+        params.append(name_exact)
+    return (f" WHERE {' AND '.join(where)}" if where else ""), params
+
+
 # pylint: disable=too-many-positional-arguments
 class SqliteClient(Database):
     def __init__(
@@ -421,6 +442,7 @@ class SqliteClient(Database):
         name_contains: Optional[str] = None,
         limit: Optional[int] = 50,
         offset: int = 0,
+        name_exact: Optional[str] = None,
     ) -> Tuple[int, List[Dict[str, Any]]]:
         """
         List records from SQLite, newest first, without their vectors or faces.
@@ -429,18 +451,11 @@ class SqliteClient(Database):
             name_contains (str): Case-insensitive literal substring of the image name.
             limit (int): Maximum number of records to return. None returns all.
             offset (int): Number of matching records to skip.
+            name_exact (str): Whole image name to match, case-sensitively.
         Returns:
             Tuple[int, List[Dict[str, Any]]]: Total number of matches and the requested page.
         """
-        conditions, params = _where(filters)
-        where = [conditions] if conditions else []
-        if name_contains:
-            escaped = (
-                name_contains.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            )
-            where.append("img_name LIKE ? ESCAPE '\\'")
-            params.append(f"%{escaped}%")
-        clause = f" WHERE {' AND '.join(where)}" if where else ""
+        clause, params = _where_clause(filters, name_contains, name_exact)
 
         query = (
             "SELECT id, img_name, model_name, detector_backend, aligned, l2_normalized,"
@@ -473,6 +488,56 @@ class SqliteClient(Database):
             }
             for r in rows
         ]
+
+    def list_people_groups(
+        self,
+        filters: EmbeddingFilters,
+        name_contains: Optional[str] = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> Tuple[int, int, List[Dict[str, Any]]]:
+        """
+        Group records from SQLite by exact, case-sensitive image name, newest person first.
+        Args:
+            filters (EmbeddingFilters): Criteria to match. Missing keys match anything.
+            name_contains (str): Case-insensitive literal substring of the image name.
+            limit (int): Maximum number of people to return.
+            offset (int): Number of people to skip.
+        Returns:
+            Tuple[int, int, List[Dict[str, Any]]]: Total number of people, total number of
+                their faces and the requested page of people.
+        """
+        clause, params = _where_clause(filters, name_contains)
+
+        cur = self.conn.cursor()
+        try:
+            cur.execute(
+                f"SELECT COUNT(DISTINCT img_name), COUNT(*) FROM embeddings{clause}", params
+            )
+            total_people, total_faces = cur.fetchone()
+            cur.execute(
+                "SELECT img_name, COUNT(*), MAX(id) AS cover_id, MAX(created_at)"
+                f" FROM embeddings{clause} GROUP BY img_name"
+                " ORDER BY cover_id DESC LIMIT ? OFFSET ?",
+                params + [limit, offset],
+            )
+            rows = cur.fetchall()
+        finally:
+            cur.close()
+
+        return (
+            int(total_people),
+            int(total_faces),
+            [
+                {
+                    "img_name": r[0],
+                    "face_count": int(r[1]),
+                    "cover_id": r[2],
+                    "last_created_at": str(r[3]),
+                }
+                for r in rows
+            ],
+        )
 
     def delete_embeddings(
         self,

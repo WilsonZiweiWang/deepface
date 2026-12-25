@@ -127,8 +127,49 @@ def test_base_database_methods_raise_not_implemented():
     with pytest.raises(NotImplementedError):
         db.list_embeddings({})
     with pytest.raises(NotImplementedError):
+        db.list_people_groups({})
+    with pytest.raises(NotImplementedError):
         db.delete_embeddings(ids=[1])
     with pytest.raises(NotImplementedError):
         db.fetch_face(1)
     with pytest.raises(NotImplementedError):
         db.get_index_info("Facenet", "opencv", True, False)
+
+
+def _named(*names):
+    return [_record(i, img_name=n) for i, n in enumerate(names)]
+
+
+def test_list_people_groups_counts_orders_and_pages(client):
+    client.insert_embeddings(_named("Ann", "Bob", "Ann", "ann", "Annie"))
+    people, faces, groups = client.list_people_groups({}, limit=50)
+    assert (people, faces) == (4, 5)
+    assert [(g["img_name"], g["face_count"]) for g in groups] == [
+        ("Annie", 1),
+        ("ann", 1),
+        ("Ann", 2),
+        ("Bob", 1),
+    ]
+    assert set(groups[0]) == {"img_name", "face_count", "cover_id", "last_created_at"}
+    assert isinstance(groups[0]["last_created_at"], str)
+    ann = client.list_embeddings({}, limit=None, name_exact="Ann")[1]
+    assert groups[2]["cover_id"] == max(r["id"] for r in ann)
+    people, faces, page = client.list_people_groups({}, limit=2, offset=2)
+    assert (people, faces) == (4, 5) and [g["img_name"] for g in page] == ["Ann", "Bob"]
+
+
+def test_list_people_groups_filters_faces_and_search(client):
+    client.insert_embeddings(
+        _named("Ann", "Bob") + [_record(9, model_name="VGG-Face", img_name="Ann")]
+    )
+    people, faces, groups = client.list_people_groups({"model_name": "VGG-Face"})
+    assert (people, faces, groups[0]["face_count"]) == (1, 1, 1)
+    assert client.list_people_groups({}, name_contains="an")[:2] == (1, 2)
+    assert client.list_people_groups({}, name_contains="zz") == (0, 0, [])
+
+
+@pytest.mark.parametrize("name", ["50%", "a_b", "Tom & Jo", "Zoë"])
+def test_name_exact_matches_only_that_name(client, name):
+    client.insert_embeddings(_named(name, name + "x", "500", "axb", name.upper() + "!"))
+    total, rows = client.list_embeddings({}, name_exact=name)
+    assert total == 1 and rows[0]["img_name"] == name

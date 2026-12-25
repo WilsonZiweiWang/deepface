@@ -159,14 +159,34 @@ class Database(ABC):
         name_contains: Optional[str] = None,
         limit: Optional[int] = 50,
         offset: int = 0,
+        name_exact: Optional[str] = None,
     ) -> Tuple[int, List[Dict[str, Any]]]:
         """
         List stored records, newest first, without their vectors or faces. Returns the
             total number of matching records and the requested page of them. A limit of
-            None returns every matching record.
+            None returns every matching record. name_contains is a substring of the image
+            name; name_exact matches the whole name, case-sensitively.
         """
         raise NotImplementedError(
             f"{self.__class__.__name__} does not implement list_embeddings method."
+        )
+
+    def list_people_groups(
+        self,
+        filters: EmbeddingFilters,
+        name_contains: Optional[str] = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> Tuple[int, int, List[Dict[str, Any]]]:
+        """
+        Group stored records by exact, case-sensitive image name. Returns the total number
+            of people, the total number of their faces and the requested page of people.
+            Each person has img_name, face_count, cover_id (their highest record id) and
+            last_created_at. People are ordered by cover_id, newest first; limit and
+            offset count people.
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not implement list_people_groups method."
         )
 
     def delete_embeddings(
