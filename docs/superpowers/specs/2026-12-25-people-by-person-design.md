@@ -4,6 +4,11 @@ Status: approved by the owner, with approach A (new API endpoint).
 Wireframes: board "A · Right side bar" and its companions, under "People — one card per person" on the
 DeepFace Studio design canvas.
 
+**Changed by the owner after first use (supersedes the text below):** there is no Face view and no Group by
+switch; the directory is people only. The side bar slides in over the page, which does not move or hide
+anything, so cards under it are reached after closing it. It covers the whole window below 768 px.
+A click anywhere outside it closes it (search and paging included); clicking another person switches to them.
+
 ## Intent
 
 The People directory shows one tile per stored face, so a person with several faces is repeated and can

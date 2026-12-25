@@ -3,7 +3,8 @@ import os
 import json
 import hashlib
 import struct
-from typing import Any, Dict, Optional, List, Tuple, Union, cast
+from contextlib import contextmanager
+from typing import Any, Dict, Optional, List, Tuple, Union, cast, Iterator
 
 # 3rd party dependencies
 import numpy as np
@@ -104,6 +105,23 @@ def _where_clause(
 
 # pylint: disable=too-many-positional-arguments
 class SqliteClient(Database):
+    @contextmanager
+    def _snapshot(self) -> Iterator[Any]:
+        """
+        A cursor whose reads all see the same data: the API serves several requests at once, so
+        another one can write between two of them.
+        """
+        own = not self.conn.in_transaction
+        cur = self.conn.cursor()
+        try:
+            if own:
+                cur.execute("BEGIN")
+            yield cur
+        finally:
+            cur.close()
+            if own:
+                self.conn.commit()
+
     def __init__(
         self,
         connection_details: Optional[Union[Dict[str, Any], str]] = None,
@@ -466,14 +484,11 @@ class SqliteClient(Database):
             query += " LIMIT ? OFFSET ?"
             page_params += [limit, offset]
 
-        cur = self.conn.cursor()
-        try:
+        with self._snapshot() as cur:
             cur.execute(f"SELECT COUNT(*) FROM embeddings{clause}", params)
             total = int(cur.fetchone()[0])
             cur.execute(query, page_params)
             rows = cur.fetchall()
-        finally:
-            cur.close()
 
         return total, [
             {
@@ -509,8 +524,7 @@ class SqliteClient(Database):
         """
         clause, params = _where_clause(filters, name_contains)
 
-        cur = self.conn.cursor()
-        try:
+        with self._snapshot() as cur:
             cur.execute(
                 f"SELECT COUNT(DISTINCT img_name), COUNT(*) FROM embeddings{clause}", params
             )
@@ -526,8 +540,6 @@ class SqliteClient(Database):
                 params + [limit, offset],
             )
             rows = cur.fetchall()
-        finally:
-            cur.close()
 
         return (
             int(total_people),

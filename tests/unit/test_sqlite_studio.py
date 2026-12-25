@@ -1,3 +1,6 @@
+# built-in dependencies
+import sqlite3
+
 # 3rd party dependencies
 import numpy as np
 import pytest
@@ -195,3 +198,34 @@ def test_name_exact_matches_only_that_name(client, name):
     client.insert_embeddings(_named(name, name + "x", "500", "axb", name.upper() + "!"))
     total, rows = client.list_embeddings({}, name_exact=name)
     assert total == 1 and rows[0]["img_name"] == name
+
+
+@pytest.mark.parametrize(
+    "read, between",
+    [
+        (lambda c: c.list_embeddings({}), "SELECT id, img_name"),
+        (lambda c: c.list_people_groups({}), "SELECT g.img_name"),
+    ],
+)
+def test_count_and_rows_come_from_one_snapshot(client, read, between):
+    client.insert_embeddings(_named("Ann"))
+    path = client.conn.execute("PRAGMA database_list").fetchone()[2]
+    wrote = []
+
+    def write_from_elsewhere(statement):
+        if statement.startswith(between) and not wrote:
+            other = sqlite3.connect(path, timeout=0)
+            try:
+                other.execute("UPDATE embeddings SET img_name = 'Bob'")
+                other.commit()
+                wrote.append(True)
+            except sqlite3.OperationalError:
+                wrote.append(False)
+            finally:
+                other.close()
+
+    client.conn.set_trace_callback(write_from_elsewhere)
+    read(client)
+    client.conn.set_trace_callback(None)
+    assert wrote == [False]
+    assert not client.conn.in_transaction
