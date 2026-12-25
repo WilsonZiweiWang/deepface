@@ -111,6 +111,10 @@ def test_people_groups(api):
     body = api.get("/people/groups?limit=2").get_json()
     assert body["total_people"] == 3 and body["total_faces"] == 3 and len(body["people"]) == 2
     assert body["people"][0]["img_name"] == "img2.jpg" and body["people"][0]["face_count"] == 1
+    assert set(body) == {"total_people", "total_faces", "people"}
+    assert set(body["people"][0]) == {"img_name", "face_count", "cover_id", "last_created_at"}
+    rest = api.get("/people/groups?limit=2&offset=2").get_json()
+    assert rest["total_people"] == 3 and [p["img_name"] for p in rest["people"]] == ["img0.jpg"]
     assert api.get("/people/groups?img_name=mg1").get_json()["total_people"] == 1
     assert api.get("/people/groups?aligned=0").get_json() == {
         "total_people": 0,

@@ -158,6 +158,14 @@ def test_list_people_groups_counts_orders_and_pages(client):
     assert (people, faces) == (4, 5) and [g["img_name"] for g in page] == ["Ann", "Bob"]
 
 
+def test_list_people_groups_dates_a_person_by_the_cover_face(client):
+    client.insert_embeddings(_named("Ann", "Ann"))
+    client.conn.execute("UPDATE embeddings SET created_at = '2030-01-01 00:00:00' WHERE id = 1")
+    client.conn.execute("UPDATE embeddings SET created_at = '2020-01-01 00:00:00' WHERE id = 2")
+    group = client.list_people_groups({})[2][0]
+    assert (group["cover_id"], group["last_created_at"]) == (2, "2020-01-01 00:00:00")
+
+
 def test_list_people_groups_filters_faces_and_search(client):
     client.insert_embeddings(
         _named("Ann", "Bob") + [_record(9, model_name="VGG-Face", img_name="Ann")]

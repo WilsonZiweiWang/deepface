@@ -515,10 +515,14 @@ class SqliteClient(Database):
                 f"SELECT COUNT(DISTINCT img_name), COUNT(*) FROM embeddings{clause}", params
             )
             total_people, total_faces = cur.fetchone()
+            # created_at is stored after the face blob, so MAX(created_at) would walk every row's
+            # overflow pages. Group on the leading columns and read it from each cover row only.
             cur.execute(
-                "SELECT img_name, COUNT(*), MAX(id) AS cover_id, MAX(created_at)"
+                "SELECT g.img_name, g.face_count, g.cover_id, e.created_at FROM ("
+                "SELECT img_name, COUNT(*) AS face_count, MAX(id) AS cover_id"
                 f" FROM embeddings{clause} GROUP BY img_name"
-                " ORDER BY cover_id DESC LIMIT ? OFFSET ?",
+                " ORDER BY cover_id DESC LIMIT ? OFFSET ?"
+                ") AS g JOIN embeddings AS e ON e.id = g.cover_id ORDER BY g.cover_id DESC",
                 params + [limit, offset],
             )
             rows = cur.fetchall()
