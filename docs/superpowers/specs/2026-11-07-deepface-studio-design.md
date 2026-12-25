@@ -155,8 +155,8 @@ The owner chose A, with **Tailwind CSS instead of importing the canvas CSS**, an
   - **Enroll.** Name, several photos, then one `/register` per photo, in sequence.
   - **Multi-face check.** Each added photo is checked with `POST /extract_faces`. A photo with more than one face is flagged, and the owner either removes it or picks one face; the app then crops that face client-side, with some margin, and enrolls the crop.
   - **Directory.** Lists every stored face, including the 303 already in the database, whatever model or detector stored them.
-    - It uses `GET /people` and groups the faces by name, showing a thumbnail, face count, model and detector chips, and enrolled date.
-    - Pages hold 50 rows each, with a search by name and a filter for "only my current settings".
+    - It uses `GET /people` and shows a grid with one tile per stored face: thumbnail, name, model and detector, and enrolled date. A person with several faces has several tiles.
+    - Pages hold 10, 20 or 50 faces (10 by default, kept until a reload), with a search by name and a filter for "only my current settings".
     - Delete a single face (`DELETE /people/{id}`) or a whole person (`DELETE /people?img_name=`), each after a confirm.
     - It replaces the canvas's "Enrolled from this browser" log; see "Calls made here".
   - **Fast search index card.** Shows `GET /index/status`: whether an index exists, when it was built, and indexed vs stored faces as "N changes since last build". **Rebuild index** calls `/build/index` and takes the request lock.
