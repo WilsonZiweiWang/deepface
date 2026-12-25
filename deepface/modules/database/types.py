@@ -194,11 +194,13 @@ class Database(ABC):
         ids: Optional[List[int]] = None,
         img_name: Optional[str] = None,
         filters: Optional[EmbeddingFilters] = None,
+        max_id: Optional[int] = None,
     ) -> int:
         """
         Delete records either by their ids or by exact image name. Exactly one of them
-            must be provided. Filters narrow the deletion further. Returns the number
-            of deleted records.
+            must be provided. Filters narrow the deletion further, and so does max_id,
+            for deletion by name only: records with a higher id are kept. Returns the
+            number of deleted records.
         """
         raise NotImplementedError(
             f"{self.__class__.__name__} does not implement delete_embeddings method."

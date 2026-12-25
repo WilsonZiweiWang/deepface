@@ -68,6 +68,8 @@ Deleting keeps today's request lock, and refreshes the directory, side bar and i
 - `GET /people/groups`: query as `GET /people` (`img_name` substring, the four filters, `limit`, `offset`).
   Returns `{total_people, total_faces, people: [{img_name, face_count, cover_id, last_created_at}]}`.
   `limit` and `offset` count people.
+- `DELETE /people?img_name=` takes `max_id` (Studio sends the newest counted face, so later enrollments
+  survive), and the side bar lists 500 faces at a time with **Load more**.
 - `GET /people` gains `exact_name`, matching one person's name exactly, for the side bar and the
   "only face" check. `img_name` stays a substring match.
 - `Database` gains `list_people_groups`, implemented for SQLite; others answer 501.

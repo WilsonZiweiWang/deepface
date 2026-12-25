@@ -548,6 +548,7 @@ class SqliteClient(Database):
         ids: Optional[List[int]] = None,
         img_name: Optional[str] = None,
         filters: Optional[EmbeddingFilters] = None,
+        max_id: Optional[int] = None,
     ) -> int:
         """
         Delete records from SQLite either by ids or by exact image name.
@@ -555,14 +556,20 @@ class SqliteClient(Database):
             ids (List[int]): Ids of the records to delete.
             img_name (str): Exact image name of the records to delete.
             filters (EmbeddingFilters): Criteria that narrow the deletion further.
+            max_id (int): With img_name, keep records with a higher id. Ids are never reused.
         Returns:
             int: Number of deleted records.
         """
         if (ids is None) == (img_name is None):
             raise ValueError("Provide exactly one of ids or img_name")
+        if ids is not None and max_id is not None:
+            raise ValueError("max_id narrows a deletion by img_name, not by ids")
 
         conditions, params = _where(filters)
         extra = f" AND {conditions}" if conditions else ""
+        if max_id is not None:  # only reachable when deleting by name
+            extra += " AND id <= ?"
+            params.append(max_id)
 
         deleted = 0
         cur = self.conn.cursor()

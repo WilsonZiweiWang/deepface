@@ -84,6 +84,20 @@ def test_delete_embeddings_by_id_and_by_name(client):
         client.delete_embeddings(ids=[1], img_name="x")
 
 
+def test_delete_by_name_up_to_max_id_spares_later_faces(client):
+    client.insert_embeddings([_record(i, img_name="Ann") for i in range(3)])
+    ids = [r["id"] for r in client.list_embeddings({}, limit=None)[1]]
+    newest = ids[0]  # what the caller saw when it counted
+    assert client.delete_embeddings(ids=[ids[1]]) == 1
+    client.insert_embeddings([_record(7, img_name="Ann")])
+    assert client.delete_embeddings(img_name="Ann", max_id=newest) == 2
+    total, rows = client.list_embeddings({}, limit=None)
+    assert total == 1 and rows[0]["id"] > newest
+    assert client.delete_embeddings(img_name="Ann", max_id=0) == 0
+    with pytest.raises(ValueError):
+        client.delete_embeddings(ids=[1], max_id=1)
+
+
 def test_fetch_face_round_trip(client):
     record = _record(1)
     client.insert_embeddings([record])

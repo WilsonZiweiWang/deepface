@@ -64,6 +64,7 @@ WEIGHTS_CATALOG: List[Tuple[str, str]] = [
 ]
 
 MAX_PAGE_SIZE = 500
+MAX_RECORD_ID = 2**63 - 1  # the largest integer sqlite can hold
 DEFAULT_PAGE_SIZE = 50
 THUMBNAIL_CACHE_CONTROL = "private, max-age=86400"
 CONNECTION_DETAILS_ERROR = (
@@ -253,7 +254,13 @@ def delete_people(variables: Variables, args: Mapping[str, str]) -> Tuple[Any, i
         img_name = args.get("img_name")
         if not img_name:
             raise InvalidArgument("img_name is required")
-        deleted = client.delete_embeddings(img_name=img_name, filters=parse_filters(args))
+        # only records up to this id, so ones enrolled after the caller counted survive
+        max_id = None
+        if args.get("max_id") is not None:
+            max_id = _parse_int_arg(args["max_id"], "max_id", 0, 0, MAX_RECORD_ID)
+        deleted = client.delete_embeddings(
+            img_name=img_name, filters=parse_filters(args), max_id=max_id
+        )
         return {"deleted": deleted}, 200
 
     return _run_with_db(variables, "deleting a person", job)

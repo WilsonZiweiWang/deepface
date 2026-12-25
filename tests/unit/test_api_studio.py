@@ -12,6 +12,7 @@ pytest.importorskip("flask_cors", reason="the api extra is not installed")
 from deepface.api.src.app import create_app
 from deepface.api.src.modules.studio import service as studio_service
 from deepface.modules.database.sqlite import SqliteClient
+from deepface.modules.database.types import Database
 
 
 def _record(seed: int, model_name: str = "Facenet", img_name: str = None) -> dict:
@@ -146,6 +147,27 @@ def test_delete_person_is_exact_match_and_honours_filters(api):
     assert api.get("/people").get_json()["total"] == 3
 
 
+def test_delete_person_up_to_max_id(api, seed_client):
+    seed_client.insert_embeddings([_record(5, img_name="img1.jpg")])
+    counted = api.get("/people?exact_name=img1.jpg").get_json()
+    assert counted["total"] == 2
+    newest, older = [p["id"] for p in counted["people"]]
+    assert api.delete(f"/people/{older}").status_code == 200
+    seed_client.insert_embeddings([_record(6, img_name="img1.jpg")])
+    r = api.delete(f"/people?img_name=img1.jpg&max_id={newest}")
+    assert r.get_json() == {"deleted": 1}
+    left = api.get("/people?exact_name=img1.jpg").get_json()
+    assert left["total"] == 1 and left["people"][0]["id"] > newest
+
+
+@pytest.mark.parametrize("junk", ["abc", "", "1.5", "-1", "99999999999999999999"])
+def test_delete_person_rejects_a_bad_max_id(api, junk):
+    r = api.delete(f"/people?img_name=img1.jpg&max_id={junk}")
+    assert r.status_code == 400
+    assert r.get_json()["error"].startswith("max_id must be an integer")
+    assert api.get("/people").get_json()["total"] == 3
+
+
 def test_thumbnail(api):
     identity = api.get("/people").get_json()["people"][0]["id"]
     r = api.get(f"/people/{identity}/thumbnail")
@@ -263,3 +285,8 @@ def test_unsupported_database_returns_501(api, monkeypatch):
     r = api.get("/people/groups")
     assert r.status_code == 501
     assert r.get_json() == {"error": "sqlite does not support this endpoint yet"}
+
+    # a database without its own delete answers through the base class, max_id and all
+    monkeypatch.setattr(SqliteClient, "delete_embeddings", Database.delete_embeddings)
+    r = api.delete("/people?img_name=img1.jpg&max_id=9")
+    assert r.status_code == 501
